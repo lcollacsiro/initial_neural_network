@@ -4,6 +4,18 @@
 from linecache import cache
 import numpy as np
 
+## VARIABLE DEFINIIONS
+"""
+W: (num neuron) x (num neuron in previous layer) x (num layers) 
+    weights of the network, a list of matrices where W[i] is the weight matrix for layer i
+b: (num neuron) x (1) x (num layers) 
+    biases of the network, a list of matrices where b[i] is the bias vector for layer i
+A: (num neuron) x (num data points) x (num layers) 
+    activations of the network, a list of matrices where A[i] is the activation matrix for layer i (i.e. neuron value after activation)
+Z: (num neuron) x (num data points) x (num layers) 
+    linear combinations of the network, a list of matrices where Z[i] is the linear combination matrix for layer i (i.e. neuron value before activation)
+"""
+
 
 ## SETUP
 
@@ -12,39 +24,38 @@ inputs = 2 # num input features
 outputs = 1 # num output features
 
 # network parameters
-L = 5 # num layers
+L = 100 # num layers (excluding input layer)
 npl = 10 # nodes per layer
 n = [inputs]
-for i in range(L-2):
+for i in range(L-1):
     n.append(npl)
 n.append(outputs) 
 
 
 # randomly initialise weights and biases
-W = []
-for i in range(L-1):
+W = [None] # W[0] is None because there is no weight matrix for the input layer
+for i in range(L):
     W.append(np.random.randn(n[i+1], n[i]))
 
-b = []
-for i in range(L-1):
+b = [None] # b[0] is None because there is no bias vector for the input layer
+for i in range(L):
     b.append(np.random.randn(n[i+1], 1))
 
 
-
-W1 = np.random.randn(n[1], n[0])
-W2 = np.random.randn(n[2], n[1])
-W3 = np.random.randn(n[3], n[2])
-weights = [W1, W2, W3]
-b1 = np.random.randn(n[1], 1)
-b2 = np.random.randn(n[2], 1)
-b3 = np.random.randn(n[3], 1)
-biases = [b1, b2, b3]
+# W1 = np.random.randn(n[1], n[0])
+# W2 = np.random.randn(n[2], n[1])
+# W3 = np.random.randn(n[3], n[2])
+# weights = [W1, W2, W3]
+# b1 = np.random.randn(n[1], 1)
+# b2 = np.random.randn(n[2], 1)
+# b3 = np.random.randn(n[3], 1)
+# biases = [b1, b2, b3]
 
 
 # initialise training data
 def prepare_data():
     X = np.array([
-        [150, 70], # it's our boy Jimmy again! 150 pounds, 70 inches tall. 
+        [150, 70], 
         [254, 73],
         [312, 68],
         [120, 60],
@@ -59,7 +70,7 @@ def prepare_data():
     y = np.array([0, 1, 1, 0, 0, 1, 1, 0, 1, 0])
     m = 10 # num data points
     A0 = X.T # input layer
-    Y = y.reshape(n[3], m) # reshape to match output layer
+    Y = y.reshape(n[L], m) # reshape to match output layer
 
 
     """
@@ -78,28 +89,13 @@ def sigmoid(arr):
 # define feed forward proces
 def feed_forward(A0):
 
-    Z1 = W1 @ A0 + b1
-    A1 = sigmoid(Z1)
+    A = [A0]
+    Z = [None] # Z[0] is None because there is no linear combination for the input layer
+    for i in range(1, L+1):
+        Z.append(W[i] @ A[i-1] + b[i])
+        A.append(sigmoid(Z[i]))
 
-    Z2 = W2 @ A1 + b2
-    A2 = sigmoid(Z2)
-
-    Z3 = W3 @ A2 + b3
-    A3 = sigmoid(Z3)
-
-    cache = {
-      "A0": A0,
-      "A1": A1,
-      "A2": A2
-    }
-
-    return A3, cache
-
-# define cost function (mean squared error)
-# def compute_cost(y_hat, Y):
-#     m = Y.shape[1]
-#     cost = 1/m * np.sum(np.square(y_hat - Y))
-#     return cost
+    return A
 
 # tutorial's cost function: cross-entropy loss
 def cost(y_hat, y):
@@ -109,6 +105,7 @@ def cost(y_hat, y):
     """
 
     # 1. compute losses
+    y_hat = np.clip(y_hat, 1e-15, 1 - 1e-15) # clip to avoid log(0)
     losses = - ( ( y * np.log(y_hat) ) + ( (1 - y) * np.log(1 - y_hat) ) ) # cross-entropy loss
     m = y_hat.reshape(-1).shape[0] # gives number of cols of y_hat, which is the number of data points
 
@@ -119,30 +116,29 @@ def cost(y_hat, y):
 
 
 # define backpropagation
-def backprop_toplayer(y_hat, Y, m, A2, W3):
-    A3 = y_hat
+def backprop_toplayer(Atop, Y, m, Anext, Wtop):
 
-    # 1. compute dC/dZ3
-    dC_dZ3 = 1 / m * (A3 - Y)
-    assert dC_dZ3.shape == (n[L], m)
+    # 1. compute dC/dZ
+    dC_dZ = 1 / m * (Atop - Y)
+    assert dC_dZ.shape == (n[L], m)
 
-    # 2. compute dC/dW3
-    dZ3_dW3 = A2
-    assert dZ3_dW3.shape == (n[L-1], m)
+    # 2. compute dC/dW
+    dZ_dW = Anext
+    assert dZ_dW.shape == (n[L-1], m)
 
-    dC_dW3 = dC_dZ3 @ dZ3_dW3.T
-    assert dC_dW3.shape == (n[L], n[L-1])
+    dC_dW = dC_dZ @ dZ_dW.T
+    assert dC_dW.shape == (n[L], n[L-1])
 
-    # 3. compute dC/db3
-    dC_db3 = np.sum(dC_dZ3, axis=1, keepdims=True)
-    assert dC_db3.shape == (n[L], 1)
+    # 3. compute dC/db
+    dC_db = np.sum(dC_dZ, axis=1, keepdims=True)
+    assert dC_db.shape == (n[L], 1)
 
-    # 4. calculate propagator dC/dA2
-    dZ3_dA2 = W3
-    dC_dA2 = W3.T @ dC_dZ3
-    assert dC_dA2.shape == (n[L-1], m)
+    # 4. calculate propagator dC/dA
+    dZ_dA = Wtop
+    dC_dA = Wtop.T @ dC_dZ
+    assert dC_dA.shape == (n[L-1], m)
 
-    return dC_dW3, dC_db3, dC_dA2
+    return dC_dW, dC_db, dC_dA
 
 # define backpropagation
 def backprop(propagator, Anext, Alast, Wlast, layer, m):
@@ -171,7 +167,7 @@ def backprop(propagator, Anext, Alast, Wlast, layer, m):
 
     return dC_dW, dC_db, dC_dA
 
-def backprop_bottomlayer(propagator, A1, A0, W1, m):
+def backprop_bottomlayer(propagator, A1, A0, m):
 
     # 1. compute dC/dZ using propagator
     dA_dZ = A1 * (1 - A1)
@@ -197,8 +193,8 @@ def backprop_bottomlayer(propagator, A1, A0, W1, m):
 ## TRAINING
 
 def train():
-    global W1, W2, W3, b1, b2, b3
-    epochs = 10000
+    global W, b
+    epochs = 1000
     alpha = 0.1
     costs = []
 
@@ -208,27 +204,32 @@ def train():
 
         # 1. feedforward
 
-        y_hat, cache = feed_forward(A0)
+        A = feed_forward(A0)
 
         # 2. compute cost
 
-        error = cost(y_hat, Y)
+        error = cost(A[-1], Y)
         costs.append(error)
 
         # 3. backpropagation
 
-        dC_dW3, dC_db3, propagator = backprop_toplayer(y_hat, Y, m, cache["A2"], W3)
-        dC_dW2, dC_db2, propagator = backprop(propagator, cache["A2"], cache["A1"], W2, 2, m)
-        dC_dW1, dC_db1 = backprop_bottomlayer(propagator, cache["A1"], cache["A0"], W1, m)
+        dC_dWL, dC_dbL, propagator = backprop_toplayer(A[-1], Y, m, A[-2], W[-1])
+        dC_dW = [dC_dWL]
+        dC_db = [dC_dbL]
+        for i in range(L-1, 1, -1):
+            dC_dWi, dC_dbi, propagator = backprop(propagator, A[i], A[i-1], W[i], i, m)
+            dC_dW.insert(0, dC_dWi)
+            dC_db.insert(0, dC_dbi)
+        dC_dW0, dC_db0 = backprop_bottomlayer(propagator, A[1], A[0], m)
+        dC_dW.insert(0, dC_dW0)
+        dC_db.insert(0, dC_db0)
+        dC_dW.insert(0, None) # dC/dW[0] is None because there is no weight matrix for the input layer
+        dC_db.insert(0, None) # dC/db[0] is None because there is no bias vector for the input layer
 
         # 4. update weights and biases
-        W3 -= alpha * dC_dW3
-        W2 -= alpha * dC_dW2
-        W1 -= alpha * dC_dW1
-
-        b3 -= alpha * dC_db3
-        b2 -= alpha * dC_db2
-        b1 -= alpha * dC_db1
+        for i in range(L, 0, -1):
+            W[i] -= alpha * dC_dW[i]
+            b[i] -= alpha * dC_db[i]
 
         if e % 20 == 0:
             print(f"Epoch {e}: Cost = {error}")
